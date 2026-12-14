@@ -61,7 +61,7 @@ All paths start with `/api/v1`. Each IP address is limited to 60 requests per 15
 | POST | `/login` | `email`, `password` | Requires a verified email |
 | DELETE | `/logout` | | Requires login |
 | POST | `/forgot-password` | `email` | Emails a reset token that lasts 10 minutes |
-| POST | `/reset-password` | `email`, `token`, `password` | Sets the new password |
+| POST | `/reset-password` | `email`, `token`, `password` | Sets the new password and logs out every existing session. A wrong or expired token returns 400. |
 
 ### Users: `/users`
 

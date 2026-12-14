@@ -312,22 +312,28 @@ const resetPassword = async ({body}, res) => {
         message: "Please provide token and password"
       });
     }
-    const user = await User.findOne({ email });
-  
-    if (user) {
-      const currentDate = new Date();
-  
-      if (
-        user.passwordToken === createHash(token) &&
-        user.passwordTokenExpirationDate > currentDate
-      ) {
-        user.password = password;
-        user.passwordToken = null;
-        user.passwordTokenExpirationDate = null;
-        await user.save();
-      }
+    if (typeof token !== 'string' || typeof email !== 'string') {
+      throw new CustomError.BadRequestError('Please provide email and token');
     }
-  
+
+    const user = await User.findOne({
+      email,
+      passwordToken: createHash(token),
+      passwordTokenExpirationDate: { $gt: new Date() },
+    });
+
+    if (!user) {
+      throw new CustomError.BadRequestError('Invalid or expired reset token');
+    }
+
+    user.password = password;
+    user.passwordToken = null;
+    user.passwordTokenExpirationDate = null;
+    // ends every existing session: see authenticateUsers
+    user.sessionVersion = (user.sessionVersion || 0) + 1;
+    await user.save();
+    await Token.deleteMany({ user: user._id });
+
     res.status(StatusCodes.OK).json('Password reset successfully');
 };
 

@@ -72,6 +72,11 @@ const UserSchema = new mongoose.Schema({
     default: false,
   },
   verified: Date,
+  // goes up when the password is reset, which invalidates older login tokens
+  sessionVersion: {
+    type: Number,
+    default: 0,
+  },
   passwordToken: {
     type: String,
   },
