@@ -1,10 +1,10 @@
-const {StatusCode} = require('http-status-codes');
+const {StatusCodes} = require('http-status-codes');
 const CustomApiError = require('./custom-api');
 
 class BadRequestError extends CustomApiError {
     constructor(message){
         super(message)
-        this.statusCode = StatusCode.BAD_REQUEST;
+        this.statusCode = StatusCodes.BAD_REQUEST;
     }
 }
 

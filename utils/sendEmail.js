@@ -6,9 +6,11 @@ const nodemailerConfig = require('./nodemailerConfig');
 
 const sendEmail = async({to, subject, html}) =>{
     const transporter = nodeMailer.createTransport(mailgunTransport(nodemailerConfig));
-    console.log('email')
     return transporter.sendMail({
-        from: '"Recipe" <Sultan@Recipe.com>',
+        from: {
+            name: process.env.EMAIL_SENDER_NAME,
+            address: process.env.EMAIL_SENDER_ADDRESS,
+        },
         to,
         subject,
         html

@@ -61,7 +61,12 @@ const UserSchema = new mongoose.Schema({
     enum: ['admin', 'user'],
     // default: 'user',
   },
-  verificationToken: String,
+  verificationToken: {
+    type: String,
+    select: false,
+  },
+  verificationTokenExpirationDate: Date,
+  verificationAttempts: Number,
   isVerified: {
     type: Boolean,
     default: false,

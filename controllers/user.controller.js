@@ -1,4 +1,5 @@
 const User = require('../models/User.model');
+const Token = require('../models/Token.model');
 const {StatusCodes } = require('http-status-codes');
 const CustomError = require('../errors');
 const path = require('path');
@@ -54,8 +55,14 @@ const updateUser = async(req, res) =>{
      await user.save();
 
      const tokenUser = createTokenUser(user);
-    attachCookiesToResponse({ res, user: tokenUser });
-    res.status(StatusCodes.OK).json({ user: tokenUser });
+     // keep the current refresh token, otherwise the new cookie cannot renew the session
+     const existingToken = await Token.findOne({ user: user._id });
+     const token = attachCookiesToResponse({
+       res,
+       user: tokenUser,
+       refreshToken: existingToken?.refreshToken,
+     });
+     res.status(StatusCodes.OK).json({ token, msg: 'User updated', data: tokenUser });
 };
 
 const updateUserPassword = async (req, res) => {

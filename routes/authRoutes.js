@@ -8,6 +8,7 @@ const {
   login,
   logout,
   verifyEmail,
+  resendVerification,
   forgotPassword,
   resetPassword,
 } = require('../controllers/auth.controller');
@@ -16,6 +17,7 @@ router.post('/register', register);
 router.post('/login', login);
 router.delete('/logout', authenticateUsers, logout);
 router.post('/verify-email', verifyEmail);
+router.post('/resend-verification', resendVerification);
 router.post('/reset-password', resetPassword);
 router.post('/forgot-password', forgotPassword);
 

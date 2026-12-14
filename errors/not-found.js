@@ -1,11 +1,11 @@
-const { StatusCode } = require('http-status-codes');
+const { StatusCodes } = require('http-status-codes');
 
 const CustomApiError = require('./custom-api');
 
 class NotFoundError extends CustomApiError{
     constructor(message){
         super(message)
-        this.statusCode = StatusCode.NOT_FOUND;
+        this.statusCode = StatusCodes.NOT_FOUND;
     }
 }
 

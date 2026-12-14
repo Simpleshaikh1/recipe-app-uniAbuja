@@ -3,7 +3,8 @@ const dotenv = require('dotenv');
 const User = require('../models/User.model');
 const {StatusCodes} = require('http-status-codes');
 const CustomError = require('../errors');
-const path = require('path');
+const fs = require('fs');
+const { checkPermissions } = require('../utils');
 const cloudinary = require('cloudinary').v2;
 
 dotenv.config();
@@ -47,6 +48,10 @@ const createRecipe = async (req, res) => {
       msg: "Server error",
       error: error,
     });
+  } finally {
+    if (req.files?.recipeImage) {
+      await fs.promises.unlink(req.files.recipeImage.tempFilePath).catch(() => {});
+    }
   }
 };
 
@@ -132,15 +137,34 @@ const allRecipeBelongToUser = async (req, res, next) => {
 
 
 
+// Loads a recipe and checks that the requester may change it
+const findOwnRecipe = async (req) => {
+  const { recipeId } = req.params;
+  const recipe = await Recipe.findById(recipeId);
+
+  if (!recipe) {
+    throw new CustomError.NotFoundError(`No recipe with id: ${recipeId}`);
+  }
+  checkPermissions(req.user, recipe.owner);
+  return recipe;
+};
+
 const updateRecipe = async (req, res, next) => {
   try {
-    const { recipeId } = req.params;
-    const updateRecipe = await Recipe.findByIdAndUpdate(recipeId, req.body, { new: true });
+    const recipe = await findOwnRecipe(req);
+
+    // only these fields can change; owner in particular must not come from the request
+    const { recipeImage, title, description, estimatedTime, ingredients, category } = req.body;
+    const updatedRecipe = await Recipe.findByIdAndUpdate(
+      recipe._id,
+      { recipeImage, title, description, estimatedTime, ingredients, category },
+      { new: true }
+    );
 
     res.status(StatusCodes.OK).json({
       status: 'success',
       message: ' Recipe have been updated',
-      data: updateRecipe
+      data: updatedRecipe
     });
   } catch (error) {
     next(error);
@@ -149,18 +173,16 @@ const updateRecipe = async (req, res, next) => {
 
 
 
-const deleteRecipe = async (req, res) => {
+const deleteRecipe = async (req, res, next) => {
   try {
-    const { recipeId } = req.params;
-    console.log(recipeId)
-    await Recipe.findByIdAndDelete(recipeId);
+    const recipe = await findOwnRecipe(req);
+    await Recipe.findByIdAndDelete(recipe._id);
 
     res.status(204).json({
       status: 'Deleted successfully'
     });
   } catch (error) {
-    console.error('Error deleting recipe:', error);
-    res.status(500).json({ error: 'Internal Server Error' });
+    next(error);
   }
 };
 

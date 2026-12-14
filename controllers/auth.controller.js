@@ -10,9 +10,33 @@ const {
     attachCookiesToResponse,
     createTokenUser,
     createHash,
+    sendVerificationEmail,
+    sendResetPasswordEmail,
 } = require('../utils');
 
 const crypto = require('crypto');
+
+const VERIFICATION_CODE_TTL = 1000 * 60 * 10;
+const MAX_VERIFICATION_ATTEMPTS = 5;
+
+// Creates a 6-digit code and the user fields that store it (hashed)
+const createVerificationCode = async () => {
+  const OTP = otpGenerator.generate(6, {
+    digits: true,
+    upperCaseAlphabets: false,
+    specialChars: false,
+    lowerCaseAlphabets: false,
+  });
+
+  return {
+    OTP,
+    fields: {
+      verificationToken: await bcrypt.hash(OTP, 10),
+      verificationTokenExpirationDate: new Date(Date.now() + VERIFICATION_CODE_TTL),
+      verificationAttempts: 0,
+    },
+  };
+};
 
 
 // Resgister user with email and password
@@ -35,21 +59,13 @@ const register = async (req, res) => {
     const isFirstAccount = (await User.countDocuments({})) === 0;
     const role = isFirstAccount ? 'admin' : 'user';
 
-    // const OTP = otpGenerator.generate(6, {
-    //   digits: true,
-    //   upperCaseAlphabets: false,
-    //   specialChars: false,
-    //   lowerCaseAlphabets: false,
-    // });
-
-    // const salt = await bcrypt.genSalt(10);
-    // const hashedOTP = await bcrypt.hash(OTP, salt);
+    const { OTP, fields } = await createVerificationCode();
 
     const userOptions = {
       email,
       password,
       role,
-      // otp: hashedOTP,
+      ...fields,
     };
 
     // Create both user and token in a single transaction
@@ -59,15 +75,6 @@ const register = async (req, res) => {
     try {
       user = await User.create([userOptions], { session });
 
-      // const userTokenOptions = {
-      //   // refreshToken: hashedOTP, 
-      //   ip: 'example-ip',
-      //   userAgent: 'example-user-agent',
-      //   user: user[0]._id,
-      // };
-
-      // await Token.create([userTokenOptions], { session });
-
       await session.commitTransaction();
       session.endSession();
     } catch (error) {
@@ -75,17 +82,18 @@ const register = async (req, res) => {
       session.endSession();
       throw error;
     }
-    // const origin = 'http://localhost:5000/api/v1'
-    
-    // await sendVerificationEmail({
-    //   to: email,
-    //   OTP: OTP,
-    //   origin,
-    // });
-   
+
+    let msg = 'Success, please check your email to verify';
+    try {
+      await sendVerificationEmail({ to: user[0].email, OTP });
+    } catch (error) {
+      console.error('Error sending verification email:', error.message);
+      msg = 'Account created, but the verification email could not be sent. Please request a new code';
+    }
+
     res.status(StatusCodes.CREATED).json({
       email: user[0].email,
-      msg: 'Success, please check your email to verify',
+      msg,
     });
   } catch (error) {
     console.error('Error in register:', error);
@@ -103,53 +111,69 @@ const register = async (req, res) => {
 
 const verifyEmail = async (req, res) =>{
 
-    const { email} = req.body;
+    const { token, email } = req.body;
 
-    const user = await User.findOne({email});
-
-   
-    if(!user){
-      return res.status(400).send({
-        responseCode: 400,
-        status: 'failure',
-        message: "User not found"
-      });
+    if (typeof token !== 'string' || typeof email !== 'string') {
+      throw new CustomError.BadRequestError('Please provide email and token');
     }
 
-    // const otpRecord = await Token.findOne({user: user._id});
+    // Count the attempt before checking the code, so it cannot be guessed by brute force
+    const user = await User.findOneAndUpdate(
+      {
+        email,
+        isVerified: false,
+        verificationTokenExpirationDate: { $gt: new Date() },
+        verificationAttempts: { $lt: MAX_VERIFICATION_ATTEMPTS },
+      },
+      { $inc: { verificationAttempts: 1 } },
+      { new: true }
+    ).select('+verificationToken');
 
-    // if (!otpRecord) {
-    //   return res.status(400).send({
-    //     responseCode: 400, 
-    //     status: 'failure',
-    //     message: "OTP record not found"
-    //   });
-    // }
+    if (!user || !(await bcrypt.compare(token, user.verificationToken))) {
+      throw new CustomError.BadRequestError('Invalid or expired verification code');
+    }
 
-    // const isOtpValid = await bcrypt.compare(token, otpRecord.refreshToken);
-
-    // if (!isOtpValid) {
-    //     return res.status(400).send({
-    //         responseCode: 400,
-    //         status: 'failure',
-    //         message: "Invalid OTP"
-    //     });
-    // }
-
-    (user.isVerified = true), (user.verified = Date.now());
-
+    user.isVerified = true;
+    user.verified = Date.now();
+    user.verificationToken = undefined;
+    user.verificationTokenExpirationDate = undefined;
+    user.verificationAttempts = undefined;
     await user.save();
-
-    // await Token.deleteOne({ user: user._id });
 
     res.status(StatusCodes.OK).json({ 
       msg: 'Email Verified' 
     });
 };
 
-// Login after email verification
+// Send a new verification code
 
-//issue withh my login and logout to be resolved
+const resendVerification = async (req, res) => {
+    const { email } = req.body;
+
+    if (typeof email !== 'string') {
+      throw new CustomError.BadRequestError('Please provide email');
+    }
+
+    const user = await User.findOne({ email, isVerified: false });
+
+    if (user) {
+      const { OTP, fields } = await createVerificationCode();
+      user.set(fields);
+      await user.save();
+
+      try {
+        await sendVerificationEmail({ to: user.email, OTP });
+      } catch (error) {
+        console.error('Error sending verification email:', error.message);
+      }
+    }
+
+    res.status(StatusCodes.OK).json({
+      msg: 'If this account still needs verification, a new code has been sent'
+    });
+};
+
+// Login after email verification
 
 const login = async (req, res, next) =>{
 
@@ -205,10 +229,8 @@ const login = async (req, res, next) =>{
       }
      
       refreshToken = existingToken.refreshToken;
-      attachCookiesToResponse({res,  user: tokenUser, refreshToken });
-      //where cant set header bug is
-      res.status(StatusCodes.OK).json({user: tokenUser});
-      // // return;
+      const token = attachCookiesToResponse({res,  user: tokenUser, refreshToken });
+      return res.status(StatusCodes.OK).json({ token, msg: 'successfully logged in', data: tokenUser });
     }
     
     refreshToken = crypto.randomBytes(40).toString('hex');
@@ -218,12 +240,8 @@ const login = async (req, res, next) =>{
     
     await Token.create(userToken);
 
-    attachCookiesToResponse({ res, user: tokenUser, refreshToken});
-    console.log('here')
-    // res.status(StatusCodes.OK).json({ user: tokenUser });
-    // next();
-    return
-   
+    const token = attachCookiesToResponse({ res, user: tokenUser, refreshToken});
+    return res.status(StatusCodes.OK).json({ token, msg: 'successfully logged in', data: tokenUser });
   } catch (error) {
     next(error);
   }
@@ -263,17 +281,6 @@ const forgotPassword = async (req, res) => {
   
     const passwordToken = crypto.randomBytes(70).toString('hex');
     if (user) {
-
-      // send email
-
-    // const origin = 'http://localhost:5000';
-    // await sendResetPasswordEmail({
-    //   email: user.email, 
-    //   token: passwordToken,
-    //   origin,
-    // });
-      
-    
       const tenMinutes = 1000 * 60 * 10;
       const passwordTokenExpirationDate = new Date(Date.now() + tenMinutes);
 
@@ -281,12 +288,18 @@ const forgotPassword = async (req, res) => {
       user.passwordToken = createHash(passwordToken);
       user.passwordTokenExpirationDate = passwordTokenExpirationDate;
       await user.save();
-      // console.log(2)
+
+      try {
+        await sendResetPasswordEmail({ email: user.email, token: passwordToken });
+      } catch (error) {
+        // same response either way, so callers cannot tell which emails are registered
+        console.error('Error sending reset password email:', error.message);
+      }
     }
   
     res
       .status(StatusCodes.OK)
-      .json({ msg: 'Please check your email for reset password link', token:passwordToken});
+      .json({ msg: 'Please check your email for reset password link' });
 
 };
 
@@ -324,6 +337,7 @@ module.exports = {
     login,
     logout,
     verifyEmail,
+    resendVerification,
     forgotPassword,
     resetPassword,
   };

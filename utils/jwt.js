@@ -1,4 +1,3 @@
-const {StatusCodes} = require('http-status-codes');
 const jwt = require('jsonwebtoken');
 const {promisify} = require('util')
 
@@ -12,8 +11,8 @@ const isTokenValid = async (token) =>{
 
 };
 
-const attachCookiesToResponse = ({res, user, refreshToken, next}) =>{
-    
+// Sets the auth cookies only; the caller sends the response.
+const attachCookiesToResponse = ({res, user, refreshToken}) =>{
     const accessTokenJWT = createJWT({payload: {user}});
     const refreshTokenJWT = createJWT({payload: {user, refreshToken}});
 
@@ -33,9 +32,8 @@ const attachCookiesToResponse = ({res, user, refreshToken, next}) =>{
         signed: true,
         expires: new Date(Date.now() + longExp),
       });
-      res.status(StatusCodes.OK).json({ token: accessTokenJWT, msg: 'successfully logged in', data:user});
 
-     return next();
+    return accessTokenJWT;
 };
     // console.log('jwt')
 
